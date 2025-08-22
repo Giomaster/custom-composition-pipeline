@@ -1,0 +1,16 @@
+# PASSOS NECESSÁRIOS ANTES DE APLICAR OS YAMLS NO CLUSTER
+
+## INSTALAR CROSSPLANE
+
+```
+helm repo add crossplane-stable https://charts.crossplane.io/stable
+helm upgrade --install crossplane crossplane-stable/crossplane \
+  -n crossplane-system --create-namespace
+```
+
+## INSTALAR KYVERNO
+
+```
+helm repo add kyverno https://kyverno.github.io/kyverno/
+helm upgrade --install kyverno kyverno/kyverno -n kyverno --create-namespace
+```

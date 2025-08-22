@@ -1,0 +1,64 @@
+apiVersion: api-gateway.giomaster.io/v1alpha1
+kind: ApiGateway
+metadata:
+  name: api-pedidos
+spec:
+  version: '1.0.0'
+  service:
+    # caCertificates:
+    # - '...'
+    # clientCertificate:
+    #   id: '...my_id...'
+    # connectTimeout: 8
+    # createdAt: 8
+    # enabled: false
+    name: 'api-pedidos'
+    host: 'api.example.com'
+    # name: '...my_name...'
+    # path: '/v1/pedidos'
+    # port: 443
+    # protocol: https
+    # readTimeout: 7
+    # retries: 5
+    # tags:
+    # - '...'
+    # tlsVerify: false
+    # tlsVerifyDepth: 0
+    # updatedAt: 10
+    # url: 'https://api.example.com'
+    # writeTimeout: 4
+
+  routes:
+    - name: 'pedidos-listar'
+      methods:
+        - GET
+        - POST
+      paths:
+        - '/v1/pedidos'
+    - name: 'pedidos-AAAAA'
+      methods:
+        - GET
+        - POST
+      paths:
+        - '/v1/pedidos/aaa'
+  dns:
+    enabled: false
+    # zoneId: 'Z123456789ABCDEFG'
+    # zoneName: 'dev.giomaster.io'
+    # name: 'api.example.com'
+    recordType: A
+    ttl: 60
+    targets:
+      # records:
+      #   - '203.0.113.11'           # A/AAAA: IPs | CNAME: FQDN
+      alias:
+        dnsName: 'internal-alb-xxxx.us-east-1.elb.amazonaws.com'
+        hostedZoneId: 'Z35SXDOTRQ7X7K'
+        evaluateTargetHealth: false
+    routingPolicy:
+      type: SIMPLE
+      # weight: 100
+      # setIdentifier: 'us-east-1'
+      # healthCheckId: 'xxxx-xxxx'
+    deleteProtection: true
+    comment: 'Plano de DNS p/ quando ligarmos Route53'

@@ -1,0 +1,373 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: apigateways.api-gateway.giomaster.io
+spec:
+  group: api-gateway.giomaster.io
+  names:
+    kind: ApiGateway
+    plural: apigateways
+  claimNames:
+    kind: ApiGatewayClaim
+    plural: apigatewayclaims
+  defaultCompositionRef:
+    name: apigateway.v1
+  defaultCompositionUpdatePolicy: Manual
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [service]
+              properties:
+                version:
+                  type: string
+                  pattern: '^v?\d+\.\d+\.\d+(-[0-9A-Za-z\.-]+)?(\+[0-9A-Za-z\.-]+)?$'
+                service:
+                  type: object
+                  required: [host]
+                  properties:
+                    host: { type: string }
+                    caCertificates:
+                      type: array
+                      items: { type: string }
+                    clientCertificate:
+                      type: object
+                      properties:
+                        id: { type: string }
+                    connectTimeout: { type: integer, format: int32 }
+                    createdAt: { type: integer, format: int64 }
+                    enabled: { type: boolean }
+                    name: { type: string }
+                    path: { type: string }
+                    port: { type: integer, format: int32 }
+                    protocol: { type: string }
+                    readTimeout: { type: integer, format: int32 }
+                    retries: { type: integer, format: int32 }
+                    tags:
+                      type: array
+                      items: { type: string }
+                    tlsVerify: { type: boolean }
+                    tlsVerifyDepth: { type: integer, format: int32 }
+                    updatedAt: { type: integer, format: int64 }
+                    url: { type: string }
+                    writeTimeout: { type: integer, format: int32 }
+                routes:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      createdAt: { type: integer, format: int64 }
+                      destinations:
+                        type: array
+                        items:
+                          type: object
+                          required: [ip, port]
+                          properties:
+                            ip: { type: string }
+                            port: { type: integer, format: int32 }
+                      headers:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items: { type: string }
+                      hosts:
+                        type: array
+                        items: { type: string }
+                      httpsRedirectStatusCode: { type: integer, format: int32 }
+                      methods:
+                        type: array
+                        items: { type: string }
+                      name: { type: string }
+                      pathHandling: { type: string }
+                      paths:
+                        type: array
+                        items: { type: string }
+                      preserveHost: { type: boolean }
+                      protocols:
+                        type: array
+                        items: { type: string }
+                      regexPriority: { type: integer, format: int32 }
+                      requestBuffering: { type: boolean }
+                      responseBuffering: { type: boolean }
+                      snis:
+                        type: array
+                        items: { type: string }
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [ip, port]
+                          properties:
+                            ip: { type: string }
+                            port: { type: integer, format: int32 }
+                      stripPath: { type: boolean }
+                      tags:
+                        type: array
+                        items: { type: string }
+                      updatedAt: { type: integer, format: int64 }
+                dns:
+                  type: object
+                  description: >
+                    Configuração de DNS (Route53). Não provisiona nada por padrão;
+                    a Composition atual só grava um "plano" em ConfigMap.
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: false
+                      description: Se true, a futura Composition pode provisionar de fato.
+                    zoneId:
+                      type: string
+                      description: ID da Hosted Zone (preferível).
+                    zoneName:
+                      type: string
+                      description: Nome da Hosted Zone (alternativa ao zoneId).
+                    name:
+                      type: string
+                      description: Nome do registro. Se vazio, usar service.host.
+                    recordType:
+                      type: string
+                      default: A
+                      enum: [A, AAAA, CNAME]
+                    ttl:
+                      type: integer
+                      default: 60
+                    targets:
+                      type: object
+                      description: Alvo do registro (records OU alias).
+                      properties:
+                        records:
+                          type: array
+                          items: { type: string }
+                        alias:
+                          type: object
+                          properties:
+                            dnsName: { type: string }
+                            hostedZoneId: { type: string }
+                            evaluateTargetHealth:
+                              type: boolean
+                              default: false
+                    routingPolicy:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                          enum: [SIMPLE, WEIGHTED, LATENCY, FAILOVER]
+                        weight: { type: integer, format: int32 }
+                        setIdentifier: { type: string }
+                        healthCheckId: { type: string }
+                    deleteProtection:
+                      type: boolean
+                      default: true
+                    comment:
+                      type: string
+            status:
+              type: object
+              properties:
+                ready: { type: boolean }
+                versionTrace: { type: string }
+                kong:
+                  type: object
+                  properties:
+                    serviceId: { type: string }
+---
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: apigateway.v1
+spec:
+  compositeTypeRef:
+    apiVersion: api-gateway.giomaster.io/v1alpha1
+    kind: ApiGateway
+  mode: Pipeline
+  pipeline:
+    - step: snapshot-xr
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr   := .observed.composite.resource | default (dict) -}}
+            {{- $spec := ((index $xr "spec") | default (dict)) -}}
+            {{- $meta := ((index $xr "metadata") | default (dict)) -}}
+            {{- $lbl  := ((index $meta "labels") | default (dict)) -}}
+
+            {{- $claimNS   := ((index $lbl "crossplane.io/claim-namespace") | default "") -}}
+            {{- $nsVal     := (default "crossplane-system" $claimNS) -}}
+            {{- $claimName := ((index $lbl "crossplane.io/claim-name") | default ((index $meta "name") | default "unknown")) -}}
+
+            {{- $ver      := ((index $spec "version") | default "0.0.0") -}}
+            {{- $verLower := (lower $ver) -}}
+            {{- $verSafe  := (regexReplaceAll "[^a-z0-9.-]" $verLower "-") -}}
+
+            {{- $crossplane := (default (dict) (index $spec "crossplane")) -}}
+            {{- $crr        := (default (dict) (index $crossplane "compositionRevisionRef")) -}}
+            {{- $rev        := (default ""      (index $crr "name")) -}}
+
+            {{- $mrName := printf "%s-%s-hist-%s" $nsVal $claimName $verSafe | lower -}}
+            {{- $cmName := printf "%s-hist-%s"    $claimName   $verSafe | lower -}}
+            apiVersion: kubernetes.crossplane.io/v1alpha1  # mude p/ v1alpha2 se seu CRD expuser
+            kind: Object
+            metadata:
+              name: "{{ $mrName }}"
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: "{{ $mrName }}"
+            spec:
+              providerConfigRef:
+                name: in-cluster
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: "{{ $cmName }}"
+                    namespace: "{{ $nsVal }}"
+                    labels:
+                      apigw.giomaster.io/history: "true"
+                      apigw.giomaster.io/claim: "{{ $claimName }}"
+                      apigw.giomaster.io/version: "{{ $verSafe }}"
+                    annotations:
+                      apigw.giomaster.io/compositionRevision: "{{ $rev }}"
+                      apigw.giomaster.io/xr-name: "{{ ((index $meta "name") | default "") }}"
+                  data:
+                    manifest: |
+            {{ toYaml $xr | nindent 10 }}
+
+    - step: render-svc
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource -}}
+            {{- $name := $xr.metadata.name -}}
+            {{- $svc  := ($xr.spec.service | default dict) -}}
+
+            {{- $svcResName := printf "%s-svc" $name -}}
+            {{- $fp := dict "host" $svc.host -}}
+            {{- if hasKey $svc "caCertificates"   }}{{- $_ := set $fp "caCertificates"   $svc.caCertificates   -}}{{- end }}
+            {{- if hasKey $svc "clientCertificate"}}{{- $_ := set $fp "clientCertificate" $svc.clientCertificate -}}{{- end }}
+            {{- if hasKey $svc "connectTimeout"   }}{{- $_ := set $fp "connectTimeout"   $svc.connectTimeout   -}}{{- end }}
+            {{- if hasKey $svc "enabled"          }}{{- $_ := set $fp "enabled"          $svc.enabled          -}}{{- end }}
+            {{- if hasKey $svc "name"             }}{{- $_ := set $fp "name"             $svc.name             -}}{{- end }}
+            {{- if hasKey $svc "path"             }}{{- $_ := set $fp "path"             $svc.path             -}}{{- end }}
+            {{- if hasKey $svc "port"             }}{{- $_ := set $fp "port"             $svc.port             -}}{{- end }}
+            {{- if hasKey $svc "protocol"         }}{{- $_ := set $fp "protocol"         $svc.protocol         -}}{{- end }}
+            {{- if hasKey $svc "readTimeout"      }}{{- $_ := set $fp "readTimeout"      $svc.readTimeout      -}}{{- end }}
+            {{- if hasKey $svc "retries"          }}{{- $_ := set $fp "retries"          $svc.retries          -}}{{- end }}
+            {{- if hasKey $svc "tags"             }}{{- $_ := set $fp "tags"             $svc.tags             -}}{{- end }}
+            {{- if hasKey $svc "tlsVerify"        }}{{- $_ := set $fp "tlsVerify"        $svc.tlsVerify        -}}{{- end }}
+            {{- if hasKey $svc "tlsVerifyDepth"   }}{{- $_ := set $fp "tlsVerifyDepth"   $svc.tlsVerifyDepth   -}}{{- end }}
+            {{- if hasKey $svc "url"              }}{{- $_ := set $fp "url"              $svc.url              -}}{{- end }}
+            {{- if hasKey $svc "writeTimeout"     }}{{- $_ := set $fp "writeTimeout"     $svc.writeTimeout     -}}{{- end }}
+            {{- if hasKey $svc "createdAt"        }}{{- $_ := set $fp "createdAt"        $svc.createdAt        -}}{{- end }}
+            {{- if hasKey $svc "updatedAt"        }}{{- $_ := set $fp "updatedAt"        $svc.updatedAt        -}}{{- end }}
+
+            {{- $svcDoc := dict
+                "apiVersion" "kong.giomaster.io/v1alpha1"
+                "kind"       "Service"
+                "metadata"   (dict
+                                "name"        $svcResName
+                                "annotations" (dict "gotemplating.fn.crossplane.io/composition-resource-name" $svcResName))
+                "spec"       (dict "forProvider" $fp)
+            -}}
+            {{ toYaml $svcDoc }}
+
+    - step: render-routes
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource -}}
+            {{- $name := $xr.metadata.name -}}
+            {{- $spec := (get $xr "spec" | default (dict)) -}}
+            {{- $routes := (get $spec "routes") -}}
+
+            {{- if not (kindIs "slice" $routes) -}}
+              {{- $routes = list -}}
+            {{- end -}}
+
+            {{- $svcResName := printf "%s-svc" $name -}}
+
+            {{- range $i, $r := $routes -}}
+              {{- $finger   := sha256sum (toJson $r) -}}
+              {{- $hash     := substr 0 12 $finger -}}
+              {{- $rkey     := default $hash $r.name -}}
+              {{- $base     := printf "%s-rt-%s" $name $rkey -}}
+              {{- $rResName := regexReplaceAll "[^a-z0-9.-]" (lower $base) "-" -}}
+
+              {{- $fp := dict -}}
+
+              {{- $_ := set $fp "service" (dict "idRef" (dict "name" $svcResName)) -}}
+
+              {{- if and (hasKey $r "protocols") (kindIs "slice" $r.protocols) (gt (len $r.protocols) 0) -}}
+                {{- $_ := set $fp "protocols" $r.protocols -}}
+              {{- end -}}
+              {{- if and (hasKey $r "hosts") (kindIs "slice" $r.hosts) (gt (len $r.hosts) 0) -}}
+                {{- $_ := set $fp "hosts" $r.hosts -}}
+              {{- end -}}
+              {{- if and (hasKey $r "paths") (kindIs "slice" $r.paths) (gt (len $r.paths) 0) -}}
+                {{- $_ := set $fp "paths" $r.paths -}}
+              {{- end -}}
+              {{- if and (hasKey $r "methods") (kindIs "slice" $r.methods) (gt (len $r.methods) 0) -}}
+                {{- $_ := set $fp "methods" $r.methods -}}
+              {{- end -}}
+              {{- if and (hasKey $r "snis") (kindIs "slice" $r.snis) (gt (len $r.snis) 0) -}}
+                {{- $_ := set $fp "snis" $r.snis -}}
+              {{- end -}}
+              {{- if and (hasKey $r "tags") (kindIs "slice" $r.tags) (gt (len $r.tags) 0) -}}
+                {{- $_ := set $fp "tags" $r.tags -}}
+              {{- end -}}
+              {{- if and (hasKey $r "sources") (kindIs "slice" $r.sources) (gt (len $r.sources) 0) -}}
+                {{- $_ := set $fp "sources" $r.sources -}}
+              {{- end -}}
+              {{- if and (hasKey $r "destinations") (kindIs "slice" $r.destinations) (gt (len $r.destinations) 0) -}}
+                {{- $_ := set $fp "destinations" $r.destinations -}}
+              {{- end -}}
+
+              {{- if and (hasKey $r "headers") (kindIs "map" $r.headers) (gt (len (keys $r.headers)) 0) -}}
+                {{- $_ := set $fp "headers" $r.headers -}}
+              {{- end -}}
+
+              {{- if hasKey $r "name"                    }}{{- $_ := set $fp "name"                    $r.name                    -}}{{- end }}
+              {{- if hasKey $r "pathHandling"            }}{{- $_ := set $fp "pathHandling"            $r.pathHandling            -}}{{- end }}
+              {{- if hasKey $r "preserveHost"            }}{{- $_ := set $fp "preserveHost"            $r.preserveHost            -}}{{- end }}
+              {{- if hasKey $r "stripPath"               }}{{- $_ := set $fp "stripPath"               $r.stripPath               -}}{{- end }}
+              {{- if hasKey $r "httpsRedirectStatusCode" }}{{- $_ := set $fp "httpsRedirectStatusCode" $r.httpsRedirectStatusCode -}}{{- end }}
+              {{- if hasKey $r "regexPriority"           }}{{- $_ := set $fp "regexPriority"           $r.regexPriority           -}}{{- end }}
+              {{- if hasKey $r "requestBuffering"        }}{{- $_ := set $fp "requestBuffering"        $r.requestBuffering        -}}{{- end }}
+              {{- if hasKey $r "responseBuffering"       }}{{- $_ := set $fp "responseBuffering"       $r.responseBuffering       -}}{{- end }}
+              {{- if hasKey $r "createdAt"               }}{{- $_ := set $fp "createdAt"               $r.createdAt               -}}{{- end }}
+              {{- if hasKey $r "updatedAt"               }}{{- $_ := set $fp "updatedAt"               $r.updatedAt               -}}{{- end }}
+
+            apiVersion: kong.giomaster.io/v1alpha1
+            kind: Route
+            metadata:
+              name: {{ $rResName }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $rResName }}
+            spec:
+              forProvider:
+            {{ toYaml $fp | nindent 4 }}
+            ---
+                    {{- end -}}
+
+    - step: ready
+      functionRef:
+        name: function-auto-ready
